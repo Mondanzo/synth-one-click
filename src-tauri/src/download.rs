@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Error;
 use tauri::{command, ipc::Channel, AppHandle};
 use crate::synthriderz::playlist::PlaylistStruct;
@@ -54,10 +54,7 @@ pub fn get_playlist(playlist_file: String) -> Option<PlaylistStruct> {
                     println!("Found Playlist file.");
                     let data: Result<PlaylistStruct, Error> = serde_json::from_reader(fs::File::open(playlist_file).unwrap());
 
-                    match data {
-                        Err(_) => None,
-                        Ok(playlist) => Some(playlist)
-                    }
+                    data.ok()
                 }
             }
         }

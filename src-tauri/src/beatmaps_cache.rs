@@ -3,10 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Error, Value};
 use std::fs;
 use std::fs::DirEntry;
-use std::ops::Sub;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use tauri::ipc::Channel;
 use tauri::{Manager, Wry};
 use tauri_plugin_store::{Store, StoreExt};
@@ -85,7 +84,7 @@ pub async fn bmc_regenerate_cache(
     let mut futures: Vec<JoinHandle<()>> = Vec::new();
 
     println!("Iterating through files for folder {:?}", bmc.beatmaps_path);
-    for file in fs::read_dir(beatmaps_path.clone()).unwrap().into_iter() {
+    for file in fs::read_dir(beatmaps_path.clone()).unwrap() {
         let fo = file.unwrap();
         if check_if_synth_file(&fo) {
             total += 1;
