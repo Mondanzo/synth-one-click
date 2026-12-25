@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use tauri::ipc::Channel;
 use tauri::{Manager, Wry};
+use tauri_plugin_log::log;
+use tauri_plugin_log::log::{debug, error, info};
 use tauri_plugin_store::{Store, StoreExt};
 use tokio::task::JoinHandle;
 
@@ -60,7 +62,9 @@ async fn add_entry_to_cache(
     if entry.is_some() {
         store.set(cache_key, serde_json::to_value(entry.clone()).unwrap());
     }
-    cache_channel.send(CacheEvent::CacheUpdate {}).expect("Failed to send cache update, oh well.");
+    cache_channel
+        .send(CacheEvent::CacheUpdate {})
+        .expect("Failed to send cache update, oh well.");
 }
 
 #[tauri::command]
@@ -113,7 +117,9 @@ pub async fn bmc_regenerate_cache(
         future.await.expect("Failed to await future.");
     }
 
-    on_cache_channel.send(CacheEvent::Completed {}).expect("Failed to send cache completed event, oh well.");
+    on_cache_channel
+        .send(CacheEvent::Completed {})
+        .expect("Failed to send cache completed event, oh well.");
 
     Ok(())
 }
@@ -154,32 +160,44 @@ async fn create_cache_entry_for(file: &str) -> Option<CachedData> {
 }
 
 #[tauri::command]
-pub async fn bmc_exists(
-    file: &str,
-    hash: &str,
-    app: tauri::AppHandle,
-) -> Result<bool, ()> {
+pub async fn bmc_exists(file: &str, hash: &str, app: tauri::AppHandle) -> Result<bool, ()> {
+    log::debug!("Checking cache entry for file {} with hash {}", file, hash);
     let path = Path::new(file);
     let bmc_o = app.state::<AppState>().beatmaps_cache.clone();
     if bmc_o.is_none() {
+        log::debug!("No hash entry available.");
         return Ok(false);
     }
 
+    log::debug!("Unwrapping Beatmaps Cache.");
     let bmc = bmc_o.unwrap();
 
+    log::debug!("Obtaining Beatmaps Cache Path.");
     let file_name = path.strip_prefix(bmc.beatmaps_path.clone());
 
     if file_name.is_err() {
+        log::error!("Error while processing file name.");
         return Ok(false);
     }
 
     if fs::exists(file).is_err() {
+        log::error!("File path does not exist.");
         return Ok(false);
     }
 
-    let store = app.store(bmc.cache_path.clone()).unwrap();
+    let store_res = app.store(bmc.cache_path.clone());
+    if store_res.is_err() {
+        log::error!("Failed to obtain store.");
+        return Ok(false);
+    }
+
+    log::info!("Obtained Cache Store.");
+
+    let store = store_res.unwrap();
+
     let meta_result = fs::metadata(file);
     if meta_result.is_err() {
+        log::error!("Failed to obtain metadata.");
         return Ok(false);
     }
     let metadata = meta_result.unwrap();
@@ -187,30 +205,35 @@ pub async fn bmc_exists(
     let cache_key = file_name.unwrap().to_str().unwrap();
 
     let cache_data: Result<CachedData, Error> =
-        serde_json::from_value(store.get(cache_key).unwrap());
+        serde_json::from_value(store.get(cache_key).unwrap_or_default());
 
     match cache_data {
         Err(_) => {
+            log::info!("Creating cache key for file {} with hash {} and key {}", file, hash, cache_key);
             // No entry found. Try make cache entry.
             try_create_cache_entry(file, store, cache_key, hash).await
         }
         Ok(value) => {
             match value.last_cache < metadata.modified().unwrap() {
                 true => {
+                    log::info!("File has been modified since last cache.");
                     // Modified since last cache.
                     // Make new cache entry.
                     try_create_cache_entry(file, store, cache_key, hash).await
                 }
-                false => {
-                    Ok(hash.eq(&value.hash))
-                },
+                false => Ok(hash.eq(&value.hash)),
             }
         }
     }
 }
 
-
-pub async fn try_create_cache_entry(file: &str, store: Arc<Store<Wry>>, cache_key: &str, hash: &str) -> Result<bool, ()> {
+pub async fn try_create_cache_entry(
+    file: &str,
+    store: Arc<Store<Wry>>,
+    cache_key: &str,
+    hash: &str,
+) -> Result<bool, ()> {
+    log::info!("Trying to create new cache entry.");
     let entry = create_cache_entry_for(file).await;
     match entry {
         Some(entry) => {
@@ -220,7 +243,6 @@ pub async fn try_create_cache_entry(file: &str, store: Arc<Store<Wry>>, cache_ke
         None => Ok(false),
     }
 }
-
 
 #[tauri::command]
 pub async fn bmc_count(app: tauri::AppHandle) -> u32 {

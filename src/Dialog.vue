@@ -42,7 +42,7 @@ defineExpose({open, closeWithData});
     <div class="modal-box">
       <slot/>
       <div class="modal-action">
-        <form method="dialog" class="flex gap-3">
+        <form method="dialog" class="flex gap-3 items-center">
           <button v-if="props.onlyClose" class="btn btn-neutral" type="submit">Continue</button>
           <slot v-else name="actions"/>
         </form>

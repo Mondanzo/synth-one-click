@@ -14,7 +14,7 @@ pub struct PlaylistStruct {
     gradient_down: String,
     color_title: String,
     color_texture: String,
-    creation_date: u64
+    creation_date: u64,
 }
 
 #[derive(Deserialize, Serialize, Debug)]

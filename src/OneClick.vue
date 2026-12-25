@@ -10,6 +10,7 @@ import {Stage} from "./synthriderz/types/stage.ts";
 import {Playlist, PlaylistFile} from "./synthriderz/types/playlist.ts";
 import {Avatar} from "./synthriderz/types/avatar.ts";
 import {invoke} from "@tauri-apps/api/core";
+import {debug, info, warn, error} from "@tauri-apps/plugin-log";
 import Dialog from "./Dialog.vue";
 
 const current = (await getCurrent())!.pop();
@@ -75,6 +76,7 @@ const extractFilename = (contentDisposition: string) => {
   return null; // No filename found
 };
 
+debug(`Downloading for url ${url.toString()}`);
 switch (url.host) {
   case "stage":
     installingWhat = DownloadTypes.Stage;
@@ -92,23 +94,36 @@ switch (url.host) {
 }
 
 async function makeDownload(url: string, filepath: string, updateProgress: boolean = true) {
-  await download(url, filepath, (pr) => {
-    if(updateProgress) {
-      downloadProgress.value = Math.round(Math.min((pr.progressTotal / pr.total) * 100, 100));
-    }
-  });
+  info(`Starting download for ${url}`);
+  try {
+    await download(url, filepath, (pr) => {
+      if(updateProgress) {
+        downloadProgress.value = Math.round(Math.min((pr.progressTotal / pr.total) * 100, 100));
+      }
+    });
+    info("Download completed.");
+  } catch (err: any) {
+    error("Failed to download!", {
+      keyValues: {
+        "error": err.toString()
+      }
+    });
+  }
 }
 
 
 async function doDownload() {
-  const synthFolder = await config.get("synth_folder");
+  const synthFolder = await config.get<string>("synth_folder");
   if (typeof synthFolder === "string") {
+    debug(`Synth Folder: ${synthFolder.toString()}`);
     if (targetFolder.has(installingWhat)) {
       const downloadFolder = await path.join(synthFolder, targetFolder.get(installingWhat)!);
       const params = url.pathname.split("/").filter(val => val);
+      info(`Downloading to ${downloadFolder.toString()}`);
 
       switch (installingWhat) {
         case DownloadTypes.Stage: {
+          info("Downloading stage");
           const id = params[0];
           let targetFile = params[1] ?? null;
           if (id) {
@@ -137,6 +152,7 @@ async function doDownload() {
           break;
         }
         case DownloadTypes.Avatar: {
+          info("Downloading avatar");
           const id = params[0];
           if (id) {
             const result = await fetch(`https://synthriderz.com/api/models/avatars/${id}`);
@@ -153,53 +169,95 @@ async function doDownload() {
           break;
         }
         case DownloadTypes.Beatmap: {
+          info("Downloading beatmap");
           const id = params[0];
           let newSystem = false;
           let hash = id;
           if(params.length == 2) {
+            debug("New Download Link with hash.");
             hash = params[1];
             newSystem = true;
           }
           if (id) {
+            let filename = null;
             if(newSystem) {
-              const beatmap = await fetch(`https://synthriderz.com/api/beatmaps/${id}`);
-              const data = await beatmap.json();
-              assetName.value = data["title"] + " by " + data["artist"];
-              cover.value = `https://synthriderz.com/api/beatmaps/${id}/cover?v=${data["cover_version"]}`;
+              try {
+                const beatmap = await fetch(`https://synthriderz.com/api/beatmaps/${id}`);
+                const data = await beatmap.json();
+                assetName.value = data["title"] + " by " + data["artist"];
+                cover.value = `https://synthriderz.com/api/beatmaps/${id}/cover?v=${data["cover_version"]}`;
+                filename = data["filename"];
+              } catch (err: any) {
+                error("An error occured while trying to obtain beatmap information.", {
+                  keyValues: {
+                    "error": err.toString()
+                  }
+                })
+              }
             }
 
-            const headData = await fetch(`https://synthriderz.com/api/beatmaps/hash/download/${hash}`, {method: "HEAD"});
-            const filename = extractFilename(headData.headers.get("content-disposition")!);
+            if(filename === null) {
+              try {
+                info("Trying to obtain File Name from download link.");
+                const headData = await fetch(`https://synthriderz.com/api/beatmaps/hash/download/${hash}`, {method: "HEAD"});
+                filename = filename ?? extractFilename(headData.headers.get("content-disposition")!);
+              } catch (err: any) {
+                error("Failed to find fallback filename.", {
+                  keyValues: {
+                    "error": err.toString()
+                  }
+                })
+              }
+            }
 
             if (!filename) {
+              error("Failed to obtain file name.");
               break;
             }
+
+            info(`Downloading file ${filename}`);
 
             if(!newSystem) {
               assetName.value = filename;
             }
 
+            debug("Combining save path.");
             const savePath = await path.join(downloadFolder, filename);
+            debug("Checking if already exists.");
             let exists = await invoke("bmc_exists", {file: savePath, hash});
+            debug(`Result: ${exists ? 'Yes': 'No'}`)
             let doContinue = null;
+
+            if(exists) {
+              info("Beatmap already downloaded.");
+            }
 
             if(onExistOption) {
               doContinue = onExistOption === 2; // 2 means Redownload.
             }
 
             if (exists && doContinue === null) {
+              info("Asking if we should dowload again.");
               const answer = await duplicateDialog.value?.open();
               doContinue = answer === "redownload";
             }
 
             if(doContinue || !exists) {
+              try {
               await makeDownload(`https://synthriderz.com/api/beatmaps/hash/download/${hash}`, savePath);
+              } catch (err: any) {
+                error("An error occured while trying to download file.", {
+                  keyValues: {
+                    "error": err.toString()
+                  }
+                })
+              }
             }
           }
           break;
         }
         case DownloadTypes.Playlist: {
-          console.log("Installing playlist");
+          info("Downloading playinst");
           isPlaylist.value = true;
 
           const id = params[0];
@@ -225,8 +283,12 @@ async function doDownload() {
             await makeDownload(baseSynthAPI + data.download_url, savePath);
 
             const playlist = (await invoke("get_playlist", {playlistFile: savePath})) as PlaylistFile|null;
-            console.log(playlist);
             if(playlist) {
+              debug("Playlist data", {
+                keyValues: {
+                  "playlist": playlist.namePlaylist
+                }
+              });
               const total = playlist.dataString.length;
               for (const playlistIndex in playlist.dataString) {
                 const playlistEntry = playlist.dataString[playlistIndex];
@@ -257,20 +319,23 @@ async function doDownload() {
                   const answer = await duplicateDialog.value?.open();
                   doContinue = answer === "redownload";
                   if(duplicateDialogRemeberSetting.value) {
-                    onExistOption = 2;
+                    onExistOption = doContinue ? 2 : 1;
                   }
                 }
 
                 if(doContinue || !exists) {
-                  await makeDownload(downloadUrl, savePath, true);
+                  await makeDownload(downloadUrl, savePath, false);
                 }
               }
+            } else {
+              warn("Failed to obtain playlist data.");
             }
           }
           break;
         }
 
         case DownloadTypes.Undefined:
+          warn("This type is not yet supported.");
           break;
       }
     }
@@ -302,13 +367,14 @@ doDownload().then(() => {
   </main>
   <Dialog :only-close="false" ref="duplicate-prompt">
     <h1 class="text-xl font-bold">Already downloaded</h1>
-    <p>The beatmap is already downloaded and identical.</p>
-    <p>This will now redownload the beatmap.</p>
-    <div v-if="isPlaylist">
-      <label>Always do this</label>
-      <input type="checkbox" v-model="duplicateDialogRemeberSetting">
-    </div>
+    <p>The beatmap {{assetName}} is already downloaded and identical.</p>
+    <p>Do you want to redownload this map?</p>
     <template v-slot:actions>
+      <div v-if="isPlaylist">
+        <label class="label">Rember this setting
+          <input type="checkbox" class="checkbox checkbox-neutral" v-model="duplicateDialogRemeberSetting">
+        </label>
+      </div>
       <button class="btn btn-primary" type="button" @click.prevent="() => { duplicateDialog?.closeWithData('redownload') }">Redownload</button>
       <button class="btn btn-neutral" type="button" @click.prevent="() => { console.log('skip'); duplicateDialog?.closeWithData('skip') }">Skip</button>
     </template>

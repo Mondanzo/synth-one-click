@@ -1,9 +1,9 @@
-use std::fs;
-use std::path::Path;
+use crate::synthriderz::playlist::PlaylistStruct;
 use serde::Serialize;
 use serde_json::Error;
+use std::fs;
+use std::path::Path;
 use tauri::{command, ipc::Channel, AppHandle};
-use crate::synthriderz::playlist::PlaylistStruct;
 
 #[derive(Clone, Serialize)]
 enum DownloadType {
@@ -35,28 +35,22 @@ enum DownloadEvent {
     },
 }
 
-fn download(app: AppHandle, url: String, folder: String, on_event: Channel<DownloadEvent>) {
-}
-
-
-
-
+fn download(app: AppHandle, url: String, folder: String, on_event: Channel<DownloadEvent>) {}
 
 #[command]
 pub fn get_playlist(playlist_file: String) -> Option<PlaylistStruct> {
     let path = Path::new(&playlist_file);
     match path.try_exists() {
         Err(_) => None,
-        Ok(val) => {
-            match val {
-                false => None,
-                true => {
-                    println!("Found Playlist file.");
-                    let data: Result<PlaylistStruct, Error> = serde_json::from_reader(fs::File::open(playlist_file).unwrap());
+        Ok(val) => match val {
+            false => None,
+            true => {
+                println!("Found Playlist file.");
+                let data: Result<PlaylistStruct, Error> =
+                    serde_json::from_reader(fs::File::open(playlist_file).unwrap());
 
-                    data.ok()
-                }
+                data.ok()
             }
-        }
+        },
     }
 }

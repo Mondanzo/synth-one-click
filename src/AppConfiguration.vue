@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {invoke} from "@tauri-apps/api/core";
+import {debug, info, warn, error, LogLevel} from "@tauri-apps/plugin-log";
 import {computed, inject, ref, useTemplateRef} from "vue";
 import {configKey} from "./ConfigUtils";
 import {open as fileOpener} from "@tauri-apps/plugin-dialog";
@@ -20,11 +21,15 @@ const savedExistingMode = ref(0);
 const debugInfo = ref(false);
 const savedDebugInfo = ref(false);
 
+const logLevel = ref("Error");
+const savedLogLevel = ref("Error");
+
 const toastContainer = useTemplateRef<InstanceType<typeof ToastContainer>>("toastContainer");
 
 const isChangedSynthFolder = computed(() => synthFolder.value !== savedFolder.value);
 const isChangedExistingMode = computed(() => existingMode.value !== savedExistingMode.value);
 const isChangedDebugInfo = computed(() => debugInfo.value !== savedDebugInfo.value);
+const isChangedLogLevel = computed(() => logLevel.value !== (savedLogLevel.value ?? "Error"));
 
 config?.get<string>("synth_folder").then(val => {
   if (val) {
@@ -47,26 +52,58 @@ config?.get<boolean>("debug_info").then(val => {
   }
 });
 
-async function save() {
-  console.log("Saving synth folder:", synthFolder.value);
-  await invoke("set_synth_folder", {path: synthFolder.value});
-  savedFolder.value = await config?.get<string>("synth_folder") ?? "";
-  await config?.set("existing_mode", existingMode.value);
-  savedExistingMode.value = existingMode.value;
+config?.get<string>("log_level").then(val => {
+  console.log(val);
+  if(val) {
+    logLevel.value = val;
+    savedLogLevel.value = val;
+  } else {
+    logLevel.value = "Error";
+  }
+});
 
-  await config?.set("debug_info", debugInfo.value);
-  savedDebugInfo.value = debugInfo.value;
+async function save() {
+  try {
+    console.log("Saving synth folder:", synthFolder.value);
+    await invoke("set_synth_folder", {path: synthFolder.value});
+    savedFolder.value = await config?.get<string>("synth_folder") ?? "";
+    await config?.set("existing_mode", existingMode.value);
+    savedExistingMode.value = existingMode.value;
+
+    await config?.set("debug_info", debugInfo.value);
+    savedDebugInfo.value = debugInfo.value;
+
+    await config?.set("log_level", logLevel.value);
+    savedLogLevel.value = logLevel.value;
+
+    info("Saved configuration file.");
+  } catch (err: any) {
+    error("Failed to save configuration file.", {
+      keyValues: {
+        "error": err.toString()
+      }
+    })
+  }
 }
 
 
 async function discoverSyntriders() {
   const result = await invoke<string | null>("discover_synthriders");
-  console.log(result);
+
+  debug("Result from Synth Riders Discovery", {
+    keyValues: {"result": result?.toString()}
+  });
+
   if (result) {
+    info("Found Synth Riders Folder", {
+      keyValues: {"result": result.toString()}
+    });
+
     synthFolder.value = result;
     toastContainer.value!.add({content: "Successfully auto-discovered.", duration: 5000, type: "success"})
   } else {
-    toastContainer.value!.add({content: "Faild to auto-discover Synth Riders folder.", duration: 5000, type: "error"})
+    warn("Failed to auto-discover Synth Riders folder.");
+    toastContainer.value!.add({content: "Failed to auto-discover Synth Riders folder.", duration: 5000, type: "error"})
   }
 }
 
@@ -77,8 +114,13 @@ async function registerUrl() {
   try {
     await invoke("register_url");
     urlRegistered.value = await isRegistered("synthriderz");
-  } catch (error) {
-
+    info("Registed Url Handler.");
+  } catch (err: any) {
+    error("Failed to register url handler.", {
+      keyValues: {
+        "error": err.toString()
+      }
+    });
   }
   isRegisteringUrl.value = false;
 }
@@ -88,7 +130,7 @@ const urlRegistered = ref();
 
 isRegistered('synthriderz').then(value => urlRegistered.value = value);
 
-invoke("bmc_")
+invoke("bmc_");
 
 async function getDirectory() {
   const filePath = await fileOpener({
@@ -132,6 +174,13 @@ async function getDirectory() {
             <option :value="0">Ask</option>
             <option :value="1">Skip</option>
             <option :value="2">Redownload</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <ExclamationCircleIcon class="h-5 animate-reveal" :class="{'invisible': !isChangedLogLevel}"/>
+          <label for="log-level">Level to Log</label>
+          <select v-model="logLevel" class="select">
+            <option v-for="([value, _], idx) in Object.entries(LogLevel).filter(([_, k]) => Number.isInteger(k))" :key="idx" :value="value">{{value}}</option>
           </select>
         </div>
         <div class="flex items-center gap-2">

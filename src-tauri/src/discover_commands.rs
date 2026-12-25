@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::Path;
-
-#[cfg(windows)]
+#[cfg(target_os = "windows")]
 use windows_registry::*;
 
 const SYNTH_RIDERS_APP: &str = "885000";
@@ -11,7 +10,7 @@ pub fn synth_id() -> &'static str {
     SYNTH_RIDERS_APP
 }
 
-#[cfg(windows)]
+#[cfg(target_os = "windows")]
 pub fn discover_steam() -> Option<String> {
     println!("Discovering Steam");
     let collection = CURRENT_USER.open("SOFTWARE\\Valve\\Steam").unwrap();
@@ -19,9 +18,9 @@ pub fn discover_steam() -> Option<String> {
     synth_key.ok()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn discover_steam() -> Option<String> {
-    None
+    Some("~/.local/share/Steam/".to_string())
 }
 
 #[tauri::command]
