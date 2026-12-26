@@ -5,13 +5,12 @@ mod synthriderz;
 
 use crate::beatmaps_cache::*;
 use crate::download::get_playlist;
-use discover_commands::discover_synthriders;
+use discover_commands::{discover_custom_content_folder,ensure_folders_exist};
 use discover_commands::synth_id;
 use std::path::Path;
 use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_log::log;
 use tauri_plugin_log::log::LevelFilter;
 use tauri_plugin_store::StoreExt;
 
@@ -46,6 +45,7 @@ fn set_synth_folder(app: AppHandle, path: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_upload::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
@@ -57,7 +57,22 @@ pub fn run() {
 
             let value = store.get("synth_folder");
 
-            app.handle().plugin(tauri_plugin_log::Builder::new().level(LevelFilter::from_str(store.get("log_level").unwrap_or_default().as_str().unwrap_or("error")).unwrap_or(LevelFilter::Error)).build()).expect("Failed to initialize logging");
+            app.handle()
+                .plugin(
+                    tauri_plugin_log::Builder::new()
+                        .level(
+                            LevelFilter::from_str(
+                                store
+                                    .get("log_level")
+                                    .unwrap_or_default()
+                                    .as_str()
+                                    .unwrap_or("error"),
+                            )
+                            .unwrap_or(LevelFilter::Error),
+                        )
+                        .build(),
+                )
+                .expect("Failed to initialize logging");
 
             let ok = app.manage(AppState {
                 beatmaps_cache: match value {
@@ -91,7 +106,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             set_synth_folder,
-            discover_synthriders,
+            discover_custom_content_folder,
+            ensure_folders_exist,
             synth_id,
             register_url,
             bmc_regenerate_cache,

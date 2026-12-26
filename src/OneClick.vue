@@ -42,10 +42,10 @@ enum DownloadTypes {
 
 let installingWhat: DownloadTypes = DownloadTypes.Undefined;
 const targetFolder = new Map<DownloadTypes, string>([
-  [DownloadTypes.Beatmap, "./SynthridersUC/CustomSongs"],
-  [DownloadTypes.Stage, "./SynthridersUC/CustomStages"],
-  [DownloadTypes.Avatar, "./SynthridersUC/Avatars"],
-  [DownloadTypes.Playlist, "./SynthridersUC/CustomPlaylists"],
+  [DownloadTypes.Beatmap, "./CustomSongs"],
+  [DownloadTypes.Stage, "./CustomStages"],
+  [DownloadTypes.Avatar, "./Avatars"],
+  [DownloadTypes.Playlist, "./CustomPlaylists"],
 ]);
 
 const extractFilename = (contentDisposition: string) => {
@@ -94,7 +94,7 @@ switch (url.host) {
 }
 
 async function makeDownload(url: string, filepath: string, updateProgress: boolean = true) {
-  info(`Starting download for ${url}`);
+  info(`Starting download for ${url} to ${filepath}`);
   try {
     await download(url, filepath, (pr) => {
       if(updateProgress) {
@@ -103,7 +103,7 @@ async function makeDownload(url: string, filepath: string, updateProgress: boole
     });
     info("Download completed.");
   } catch (err: any) {
-    error("Failed to download!", {
+    error(`Failed to download! Error: ${err.toString()}`, {
       keyValues: {
         "error": err.toString()
       }

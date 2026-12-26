@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {invoke} from "@tauri-apps/api/core";
+import * as fs from "@tauri-apps/plugin-fs";
 import {debug, info, warn, error, LogLevel} from "@tauri-apps/plugin-log";
 import {computed, inject, ref, useTemplateRef} from "vue";
 import {configKey} from "./ConfigUtils";
@@ -24,17 +25,22 @@ const savedDebugInfo = ref(false);
 const logLevel = ref("Error");
 const savedLogLevel = ref("Error");
 
+const lastFolderCheck = ref(true);
+
 const toastContainer = useTemplateRef<InstanceType<typeof ToastContainer>>("toastContainer");
 
 const isChangedSynthFolder = computed(() => synthFolder.value !== savedFolder.value);
 const isChangedExistingMode = computed(() => existingMode.value !== savedExistingMode.value);
 const isChangedDebugInfo = computed(() => debugInfo.value !== savedDebugInfo.value);
 const isChangedLogLevel = computed(() => logLevel.value !== (savedLogLevel.value ?? "Error"));
+const doesSynthFolderExist = computed(async () => await fs.exists(synthFolder.value));
 
 config?.get<string>("synth_folder").then(val => {
   if (val) {
     synthFolder.value = val;
     savedFolder.value = val;
+
+    checkFolders();
   }
 });
 
@@ -84,11 +90,13 @@ async function save() {
       }
     })
   }
+
+  checkFolders();
 }
 
 
-async function discoverSyntriders() {
-  const result = await invoke<string | null>("discover_synthriders");
+async function discoverSynthriders() {
+  const result = await invoke<string | null>("discover_custom_content_folder");
 
   debug("Result from Synth Riders Discovery", {
     keyValues: {"result": result?.toString()}
@@ -125,12 +133,32 @@ async function registerUrl() {
   isRegisteringUrl.value = false;
 }
 
-
 const urlRegistered = ref();
 
-isRegistered('synthriderz').then(value => urlRegistered.value = value);
+const isCreatingFolders = ref(false);
 
-invoke("bmc_");
+async function createFolders() {
+  if(!doesSynthFolderExist) return;
+  info("Creating custom content folders.");
+  lastFolderCheck.value = await invoke("ensure_folders_exist",{
+    customContentPath: synthFolder.value,
+    createFolders: true
+  });
+}
+
+async function checkFolders() {
+  if(!doesSynthFolderExist || synthFolder.value === "") return;
+
+  info("Checking if custom content folder exists.");
+
+  lastFolderCheck.value = await invoke("ensure_folders_exist", {
+    customContentPath: synthFolder.value
+  });
+}
+
+isRegistered('synthriderz').then(value => urlRegistered.value = value);
+checkFolders();
+
 
 async function getDirectory() {
   const filePath = await fileOpener({
@@ -152,6 +180,12 @@ async function getDirectory() {
           v-if="isRegisteringUrl" class="loading loading-spinner"/>
       </button>
     </div>
+    <div class="alert alert-error flex justify-between" v-show="!lastFolderCheck && doesSynthFolderExist">
+      <span>Some Custom Content folders are missing.</span>
+      <button @click="createFolders" class="btn btn-neutral" :disabled="isCreatingFolders">Click here to create them <span
+          v-if="isCreatingFolders" class="loading loading-spinner"/>
+      </button>
+    </div>
     <form @submit.prevent="save">
       <fieldset class="fieldset border rounded-box p-4 flex flex-col gap-4">
         <legend class="fieldset-label text-lg px-2">Config</legend>
@@ -162,7 +196,7 @@ async function getDirectory() {
               <label class="label mb-2">Synth Riders Folder</label>
               <div class="join grow">
                 <input class="input join-item w-full" type="text" v-model="synthFolder" @dblclick="getDirectory"/>
-                <button class="btn btn-secondary join-item" @click="discoverSyntriders">Auto-Discover</button>
+                <button class="btn btn-secondary join-item" @click="discoverSynthriders">Auto-Discover</button>
               </div>
             </div>
           </div>

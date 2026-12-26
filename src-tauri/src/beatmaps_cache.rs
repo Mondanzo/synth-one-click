@@ -209,7 +209,12 @@ pub async fn bmc_exists(file: &str, hash: &str, app: tauri::AppHandle) -> Result
 
     match cache_data {
         Err(_) => {
-            log::info!("Creating cache key for file {} with hash {} and key {}", file, hash, cache_key);
+            log::info!(
+                "Creating cache key for file {} with hash {} and key {}",
+                file,
+                hash,
+                cache_key
+            );
             // No entry found. Try make cache entry.
             try_create_cache_entry(file, store, cache_key, hash).await
         }

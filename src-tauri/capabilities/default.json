@@ -22,7 +22,12 @@
         }
       ]
     },
-    "upload:default",
-    "log:default"
+    "upload:allow-download",
+    "log:default",
+    "fs:default",
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [{"path": "/**/*"}, {"path": "$HOME/.local/**/*"}]
+    }
   ]
 }
